@@ -29,6 +29,10 @@
           pkg-config
         ];
 
+        buildInputs = with pkgs; [
+          openssl
+        ];
+
         naersk' = pkgs.callPackage naersk {
           rustc = toolchain;
           cargo = toolchain;
@@ -39,12 +43,14 @@
 
           sub2sing = naersk'.buildPackage {
             inherit nativeBuildInputs;
+            inherit buildInputs;
 
             src = ./.;
           };
         };
 
         devShells.default = pkgs.mkShell {
+          inherit buildInputs;
           nativeBuildInputs = nativeBuildInputs ++ [ toolchain ];
         };
       }
