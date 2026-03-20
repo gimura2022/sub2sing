@@ -1,0 +1,147 @@
+use std::fs;
+
+use anyhow::Context;
+use clap::Parser;
+use json::Map;
+use log::{debug, error, info, trace};
+use serde_json as json;
+use vpn_link_serde::{Hysteria2, Protocol, Shadowsocks, Trojan, VLess, VMess};
+
+fn is_link(s: &str) -> bool {
+    s.starts_with("http://") || s.starts_with("https://")
+}
+
+fn fetch_file(url: &str) -> anyhow::Result<String> {
+    trace!("fetching file from \"{url}\"");
+
+    Ok(reqwest::blocking::get(url)?.text()?)
+}
+
+fn read_file(path: &str) -> anyhow::Result<String> {
+    trace!("reading file from \"{path}\"");
+
+    Ok(fs::read_to_string(path)?)
+}
+
+fn get_file(path: &str) -> anyhow::Result<String> {
+    debug!("getting file from \"{path}\"");
+
+    if is_link(path) {
+        fetch_file(path).context(format!("can't fetch file from \"{path}\""))
+    } else {
+        read_file(path).context(format!("can't read file from \"{path}\""))
+    }
+}
+
+fn create_outbound(link: &str) -> anyhow::Result<json::Value> {
+    trace!("processing link {link}");
+
+    Ok(
+        match Protocol::parse(link).context(format!("can't parse vpn link \"{link}\""))? {
+            Protocol::VLess(VLess { config }) => json::json!({
+                "type": "vless",
+                "tag": config.remark.unwrap_or(link.to_string()),
+
+                "server": config.address,
+                "server_port": config.port,
+                "uuid": config.id,
+                "flow": config.flow.unwrap_or_default(),
+                "network": config.r#type,
+                "packet_encoding": config.encryption.unwrap_or_default(),
+            }),
+            Protocol::VMess(VMess { config }) => json::json!({
+                "type": "vmess",
+                "tag": config.ps.unwrap_or(link.to_string()),
+
+                "server": config.add,
+                "server_port": config.port,
+                "uuid": config.id,
+                "security": config.scy.unwrap_or("none".to_string()),
+                "alter_id": config.aid.unwrap_or_default(),
+                "network": config.net.unwrap_or_default(),
+            }),
+            Protocol::Trojan(Trojan { config }) => json::json!({
+                "type": "trojan",
+                "tag": config.remark.unwrap_or(link.to_string()),
+
+                "server": config.address,
+                "server_port": config.port,
+                "password": config.password,
+                "network": config.r#type.unwrap_or_default(),
+            }),
+            Protocol::Shadowsocks(Shadowsocks { config }) => json::json!({
+                "type": "shadowsocks",
+                "tag": config.tag.unwrap_or(link.to_string()),
+
+                "server": config.address,
+                "server_port": config.port,
+                "method": config.method,
+                "password": config.password,
+                "plugin": config.plugin.unwrap_or_default(),
+            }),
+            Protocol::Hysteria2(Hysteria2 { config }) => json::json!({
+                "type": "shadowsocks",
+                "tag": config.fragment.unwrap_or(link.to_string()),
+
+                "server": config.host,
+                "server_port": config.port,
+            }),
+        },
+    )
+}
+
+fn create_config(sub: &str, template: &str) -> anyhow::Result<json::Value> {
+    info!("creating config");
+
+    let mut template = json::from_str::<Map<String, json::Value>>(
+        &get_file(template).context("can't get template")?,
+    )
+    .context("can't parse template")?;
+
+    debug!("processing subscription");
+
+    let _ = template.insert(
+        "outbounds".to_string(),
+        json::Value::Array(
+            get_file(sub)
+                .context("can't get subscription")?
+                .lines()
+                .map(create_outbound)
+                .enumerate()
+                .filter_map(|(i, x)| {
+                    if let Err(ref e) = x {
+                        error!("can't parse link at line {i}: {e}");
+                    }
+
+                    x.ok()
+                })
+                .collect::<Vec<_>>(),
+        ),
+    );
+
+    Ok(json::Value::Object(template))
+}
+
+#[derive(Parser)]
+#[command(author, version, about, long_about = None)]
+struct Args {
+    #[clap(help = "path or url to subscriprion")]
+    sub: String,
+
+    #[clap(help = "path or url to template")]
+    template: String,
+}
+
+fn main() -> anyhow::Result<()> {
+    env_logger::init();
+
+    let args = Args::parse();
+
+    println!(
+        "{}",
+        json::to_string(&create_config(&args.sub, &args.template).context("can't create config")?)
+            .context("can't convert config to string")?
+    );
+
+    Ok(())
+}
