@@ -33,6 +33,14 @@ fn get_file(path: &str) -> anyhow::Result<String> {
     }
 }
 
+fn get_file_from_arg(arg: String, read_from_arg: bool) -> anyhow::Result<String> {
+    if read_from_arg {
+        Ok(arg)
+    } else {
+        get_file(&arg)
+    }
+}
+
 fn create_outbound(link: &str) -> anyhow::Result<json::Value> {
     trace!("processing link {link}");
 
@@ -93,19 +101,15 @@ fn create_outbound(link: &str) -> anyhow::Result<json::Value> {
 fn create_config(sub: &str, template: &str) -> anyhow::Result<json::Value> {
     info!("creating config");
 
-    let mut template = json::from_str::<Map<String, json::Value>>(
-        &get_file(template).context("can't get template")?,
-    )
-    .context("can't parse template")?;
+    let mut template =
+        json::from_str::<Map<String, json::Value>>(template).context("can't parse template")?;
 
     debug!("processing subscription");
 
     let _ = template.insert(
         "outbounds".to_string(),
         json::Value::Array(
-            get_file(sub)
-                .context("can't get subscription")?
-                .lines()
+            sub.lines()
                 .map(create_outbound)
                 .enumerate()
                 .filter_map(|(i, x)| {
@@ -130,6 +134,22 @@ struct Args {
 
     #[clap(help = "Path or url to template")]
     template: String,
+
+    #[arg(
+        short,
+        long,
+        help = "Read subscription from argument",
+        default_value_t = false
+    )]
+    sub_from_arg: bool,
+
+    #[arg(
+        short,
+        long,
+        help = "Read template from argument",
+        default_value_t = false
+    )]
+    template_from_arg: bool,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -137,9 +157,13 @@ fn main() -> anyhow::Result<()> {
 
     let args = Args::parse();
 
+    let sub = get_file_from_arg(args.sub, args.sub_from_arg).context("can't get subscription")?;
+    let template =
+        get_file_from_arg(args.template, args.template_from_arg).context("can't get template")?;
+
     println!(
         "{}",
-        json::to_string(&create_config(&args.sub, &args.template).context("can't create config")?)
+        json::to_string(&create_config(&sub, &template).context("can't create config")?)
             .context("can't convert config to string")?
     );
 
