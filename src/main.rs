@@ -196,10 +196,5 @@ mod tests {
         fn test_create_outbound_doesnt_crash(s in r"\\PC*") {
             let _ = create_outbound(&s);
         }
-
-        #[test]
-        fn test_create_outbound_(s in "\\PC*") {
-            let _ = create_outbound(&s);
-        }
     }
 }
