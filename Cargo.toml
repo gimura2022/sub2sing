@@ -2,6 +2,9 @@
 name = "sub2sing"
 version = "0.1.0"
 edition = "2024"
+license-file = "LICENSE"
+description = "Vpn subscription to sing-box configuration convertor."
+repository = "https://github.com/gimura2022/sub2sing"
 
 [dependencies]
 anyhow = "1.0.102"

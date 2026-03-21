@@ -123,7 +123,7 @@ fn create_config(sub: &str, template: &str) -> anyhow::Result<json::Value> {
 }
 
 #[derive(Parser)]
-#[command(author, version, about, long_about = None)]
+#[command(author, version, about)]
 struct Args {
     #[clap(help = "path or url to subscriprion")]
     sub: String,
