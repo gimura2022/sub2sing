@@ -145,3 +145,37 @@ fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        #[test]
+        fn test_is_link_doesnt_crash(s in "\\PC*") {
+            let _ = is_link(&s);
+        }
+
+        #[test]
+        fn test_is_link_detects_all_http_links(s in r"http://\\PC*") {
+            assert!(is_link(&s))
+        }
+
+        #[test]
+        fn test_is_link_detects_all_https_links(s in r"https://\\PC*") {
+            assert!(is_link(&s))
+        }
+
+        #[test]
+        fn test_create_outbound_doesnt_crash(s in r"\\PC*") {
+            let _ = create_outbound(&s);
+        }
+
+        #[test]
+        fn test_create_outbound_(s in "\\PC*") {
+            let _ = create_outbound(&s);
+        }
+    }
+}
