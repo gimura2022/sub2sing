@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+
 use std::fs;
 
 use anyhow::Context;
@@ -7,22 +9,32 @@ use log::{debug, error, info, trace};
 use serde_json as json;
 use vpn_link_serde::{Hysteria2, Protocol, Shadowsocks, Trojan, VLess, VMess};
 
+/// check is `s` link or not
+///
+/// # Examples
+/// ```
+/// assert!(is_link("https://google.com"));
+/// assert!(!is_link("not a link"));
+/// ```
 fn is_link(s: &str) -> bool {
     s.starts_with("http://") || s.starts_with("https://")
 }
 
+/// fetch file from net
 fn fetch_file(url: &str) -> anyhow::Result<String> {
     trace!("fetching file from \"{url}\"");
 
     Ok(reqwest::blocking::get(url)?.text()?)
 }
 
+/// read file from filesystem
 fn read_file(path: &str) -> anyhow::Result<String> {
     trace!("reading file from \"{path}\"");
 
     Ok(fs::read_to_string(path)?)
 }
 
+/// get file source from net (if `path` is link) or from filesystem
 fn get_file(path: &str) -> anyhow::Result<String> {
     debug!("getting file from \"{path}\"");
 
@@ -33,6 +45,8 @@ fn get_file(path: &str) -> anyhow::Result<String> {
     }
 }
 
+/// get file source using `get_file` if `read_from_arg` true
+/// or return `arg` if `read_from_arg` false
 fn get_file_from_arg(arg: String, read_from_arg: bool) -> anyhow::Result<String> {
     if read_from_arg {
         Ok(arg)
@@ -41,10 +55,12 @@ fn get_file_from_arg(arg: String, read_from_arg: bool) -> anyhow::Result<String>
     }
 }
 
+/// create outbound with json format using `link`
 fn create_outbound(link: &str) -> anyhow::Result<json::Value> {
     trace!("processing link {link}");
 
     Ok(
+        // parse vpn link and match protocol
         match Protocol::parse(link).context(format!("can't parse vpn link \"{link}\""))? {
             Protocol::VLess(VLess { config }) => json::json!({
                 "type": "vless",
@@ -98,14 +114,18 @@ fn create_outbound(link: &str) -> anyhow::Result<json::Value> {
     )
 }
 
+/// create sing-box config using `sub` and `template`
+/// with json format
 fn create_config(sub: &str, template: &str) -> anyhow::Result<json::Value> {
     info!("creating config");
 
+    // parse template to json
     let mut template =
         json::from_str::<Map<String, json::Value>>(template).context("can't parse template")?;
 
     debug!("processing subscription");
 
+    // insert outbounds to template
     let _ = template.insert(
         "outbounds".to_string(),
         json::Value::Array(
@@ -123,9 +143,11 @@ fn create_config(sub: &str, template: &str) -> anyhow::Result<json::Value> {
         ),
     );
 
+    // return template with outbounds
     Ok(json::Value::Object(template))
 }
 
+/// arguments structure for clap
 #[derive(Parser)]
 #[command(author, version, about)]
 struct Args {
@@ -153,14 +175,18 @@ struct Args {
 }
 
 fn main() -> anyhow::Result<()> {
+    // initialize logger
     env_logger::init();
 
+    // parse arguments
     let args = Args::parse();
 
+    // read subscription and template
     let sub = get_file_from_arg(args.sub, args.sub_from_arg).context("can't get subscription")?;
     let template =
         get_file_from_arg(args.template, args.template_from_arg).context("can't get template")?;
 
+    // generate config and print it to stdout
     println!(
         "{}",
         json::to_string(&create_config(&sub, &template).context("can't create config")?)
@@ -177,21 +203,25 @@ mod tests {
     use super::*;
 
     proptest! {
+        /// check `is_link` for any valid string, it souldn't crash
         #[test]
         fn test_is_link_doesnt_crash(s in "\\PC*") {
             let _ = is_link(&s);
         }
 
+        /// check `is_link` for any http links
         #[test]
         fn test_is_link_detects_all_http_links(s in r"http://\\PC*") {
             assert!(is_link(&s))
         }
 
+        /// check `is_link` for any https links
         #[test]
         fn test_is_link_detects_all_https_links(s in r"https://\\PC*") {
             assert!(is_link(&s))
         }
 
+        /// check `create_outbound` for any valid string, it souldn't crash
         #[test]
         fn test_create_outbound_doesnt_crash(s in r"\\PC*") {
             let _ = create_outbound(&s);
